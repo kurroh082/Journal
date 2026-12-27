@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Jurnal Trading</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1f4e79">
+<link rel="apple-touch-icon" href="icon-192.png">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{--bg:#eef2f4;--card:#fff;--ink:#14252e;--mut:#5b707b;--line:#cfdae0;--up:#087a68;--dn:#c0364a;--ac:#1f4e79;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1b22;--card:#172730;--ink:#e3edf1;--mut:#93a9b4;--line:#2b414d;--up:#3cc4a8;--dn:#f0717f;--ac:#7fb4e6;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0f1b22;--card:#172730;--ink:#e3edf1;--mut:#93a9b4;--line:#2b414d;--up:#3cc4a8;--dn:#f0717f;--ac:#7fb4e6;color-scheme:dark}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{max-width:880px;margin:auto;padding:16px}
+h1{font-size:20px;margin:0}h2{font-size:16px;margin:28px 0 8px}
+#saldo{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:8px}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px}
+label{display:block;font-size:13px;color:var(--mut)}
+input,select,textarea,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px;width:100%}
+button{cursor:pointer;width:auto}button.p{background:var(--ac);color:var(--bg);border-color:var(--ac);font-weight:600}
+.scroll{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse;width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}
+th,td{padding:7px 10px;text-align:right;border-bottom:1px solid var(--line)}th{color:var(--mut);font-weight:500;font-size:13px}
+td:first-child,th:first-child,td:nth-child(2),th:nth-child(2){text-align:left}
+td input{min-width:140px;padding:4px}
+.up{color:var(--up)}.dn{color:var(--dn)}.mut{color:var(--mut)}
+progress{width:100%}svg{width:100%;height:160px;display:block}
+</style>
+</head>
+<body><main>
+<h1>Jurnal Trading</h1>
+<div id="saldo"></div><div id="ringkas" class="mut"></div>
+
+<h2>Ambil data trade</h2>
+<div class="box">
+<p style="margin-top:0">Pilih file laporan riwayat MT4/MT5 (HTML, Excel, atau CSV).</p>
+<input type="file" id="file" accept=".htm,.html,.xlsx,.xls,.csv">
+<div id="info" class="mut" role="status"></div>
+</div>
+
+<h2>Pengaturan</h2>
+<div class="g">
+<label>Modal awal (Rp)<input id="modal" type="number" min="0"></label>
+<label>Kurs akun ke Rp<input id="kurs" type="number" min="0"></label>
+<label>Target profit (Rp)<input id="target" type="number" min="0"></label>
+<label>Batas drawdown (Rp)<input id="batas" type="number" min="0"></label>
+</div>
+<p class="mut">Akun USD: isi kurs rupiah per dolar. Akun IDR: isi 1. Akun cent: isi kurs dibagi 100.</p>
+<div id="batasan"></div>
+
+<h2>Statistik</h2><div class="g" id="stat"></div>
+<h2>Kurva ekuitas</h2><div class="box" id="kurva"></div>
+<h2>Per pair</h2><div class="scroll"><table id="pair"></table></div>
+<h2>Daftar trade</h2><div class="scroll"><table id="tabel"></table></div>
+
+<h2>Tambah manual</h2>
+<div class="g">
+<label>Tanggal tutup<input id="m_tgl" type="date"></label>
+<label>Pair<input id="m_pair" placeholder="XAUUSD"></label>
+<label>Arah<select id="m_arah"><option value="buy">Buy</option><option value="sell">Sell</option></select></label>
+<label>Lot<input id="m_lot" type="number" step="any"></label>
+<label>Harga masuk<input id="m_masuk" type="number" step="any"></label>
+<label>Harga keluar<input id="m_keluar" type="number" step="any"></label>
+<label>SL<input id="m_sl" type="number" step="any"></label>
+<label>TP<input id="m_tp" type="number" step="any"></label>
+<label>Hasil (mata uang akun)<input id="m_hasil" type="number" step="any"></label>
+<label>Catatan<input id="m_cat"></label>
+</div>
+<p><button class="p" id="tambah">Tambah trade</button></p>
+
+<h2>Cadangan data</h2>
+<textarea id="cad" rows="3" aria-label="Teks cadangan"></textarea>
+<p><button id="buat">Tampilkan cadangan</button> <button id="unduh">Unduh file cadangan</button> <button id="pulih">Pulihkan dari teks</button></p>
+</main>
+<script>
+const $=i=>document.getElementById(i),KEY='jurnal-v1',SET=['modal','kurs','target','batas'];
+let d={trades:[],modal:0,kurs:1,target:0,batas:0};
+try{Object.assign(d,JSON.parse(localStorage.getItem(KEY))||{})}catch(e){}
+const simpan=()=>{try{localStorage.setItem(KEY,JSON.stringify(d))}catch(e){$('info').textContent='Data gagal disimpan di browser ini. Salin cadangan sebelum menutup halaman.'}};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const num=v=>parseFloat(String(v??'').replace(/[\s,]/g,''))||0;
+const rp=v=>(v<0?'-':'')+'Rp'+Math.abs(Math.round(v)).toLocaleString('id-ID');
+const cls=v=>v<0?'dn':'up';
+const isDate=v=>/^\d{4}[.\-\/]\d\d[.\-\/]\d\d/.test(v);
+const side=v=>/^(buy|sell)$/i.test(v);
+
+function baca(rows){
+  const out=[];
+  for(const r of rows){
+    let t;
+    if(r.length>=14&&side(r[2])&&isDate(r[1])&&isDate(r[8]))
+      t={id:r[0],tutup:r[8],arah:r[2],lot:r[3],pair:r[4],masuk:r[5],sl:r[6],tp:r[7],keluar:r[9],hasil:num(r[10])+num(r[11])+num(r[12])+num(r[13])};
+    else if(r.length>=13&&side(r[3])&&isDate(r[0])&&isDate(r[8]))
+      t={id:r[1],tutup:r[8],pair:r[2],arah:r[3],lot:r[4],masuk:r[5],sl:r[6],tp:r[7],keluar:r[9],hasil:num(r[10])+num(r[11])+num(r[12])};
+    if(t){t.id=String(t.id);t.pair=String(t.pair).toUpperCase();t.arah=t.arah.toLowerCase();t.tutup=t.tutup.replace(/[.\/]/g,'-');t.cat='';out.push(t)}
+  }
+  return out;
+}
+$('file').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{
+    const buf=await f.arrayBuffer(),b=new Uint8Array(buf);
+    const teks=()=>new TextDecoder(b[0]==255&&b[1]==254?'utf-16le':'utf-8').decode(buf);
+    let rows;
+    if(/\.html?$/i.test(f.name)){
+      const doc=new DOMParser().parseFromString(teks(),'text/html');
+      rows=[...doc.querySelectorAll('tr')].map(tr=>[...tr.cells].filter(c=>!c.classList.contains('hidden')).map(c=>c.textContent.trim()));
+    }else{
+      const wb=/\.csv$/i.test(f.name)?XLSX.read(teks(),{type:'string',raw:true}):XLSX.read(buf,{type:'array'});
+      rows=wb.SheetNames.flatMap(n=>XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:false,defval:''})).map(r=>r.map(v=>String(v).trim()));
+    }
+    const hasil=baca(rows),ada=new Set(d.trades.map(t=>t.id));
+    const baru=hasil.filter(t=>!ada.has(t.id)&&ada.add(t.id));
+    d.trades.push(...baru);
+    $('info').textContent=hasil.length?`${baru.length} trade baru masuk, ${hasil.length-baru.length} duplikat dilewati.`:'Tidak ada posisi tertutup yang terbaca. Pakai laporan riwayat akun dari MT4/MT5.';
+    simpan();gambar();
+  }catch(err){$('info').textContent='File tidak bisa dibaca. Ekspor ulang sebagai HTML atau Excel.'}
+  e.target.value='';
+};
+
+function gambar(){
+  d.trades.sort((a,b)=>a.tutup.localeCompare(b.tutup));
+  const k=d.kurs,v=d.trades.map(t=>t.hasil*k),net=v.reduce((a,b)=>a+b,0);
+  const menang=v.filter(x=>x>0),kalah=v.filter(x=>x<0);
+  const gp=menang.reduce((a,b)=>a+b,0),gl=-kalah.reduce((a,b)=>a+b,0);
+  let eq=d.modal,puncak=eq,dd=0;const garis=[eq];
+  for(const x of v){eq+=x;garis.push(eq);puncak=Math.max(puncak,eq);dd=Math.max(dd,puncak-eq)}
+  $('saldo').textContent=rp(eq);
+  $('ringkas').innerHTML=`Saldo. Laba/rugi bersih <b class="${cls(net)}">${rp(net)}</b>`;
+  $('stat').innerHTML=[['Jumlah trade',v.length],['Win rate',v.length?(menang.length/v.length*100).toFixed(1)+'%':'-'],['Profit factor',gl?(gp/gl).toFixed(2):'-'],['Rata-rata menang',menang.length?rp(gp/menang.length):'-'],['Rata-rata kalah',kalah.length?rp(gl/kalah.length):'-'],['Drawdown maks.',rp(dd)]].map(s=>`<div class="box"><label>${s[0]}</label><b>${s[1]}</b></div>`).join('');
+  $('batasan').innerHTML=(d.target?`<label>Target profit ${rp(net)} / ${rp(d.target)}</label><progress max="${d.target}" value="${Math.max(0,net)}"></progress>${net>=d.target?'<p class="up">Target tercapai.</p>':''}`:'')+(d.batas?`<label>Drawdown dari puncak ${rp(puncak-eq)} / ${rp(d.batas)}</label><progress max="${d.batas}" value="${puncak-eq}"></progress>${puncak-eq>=d.batas?'<p class="dn"><b>Batas drawdown terlewati.</b></p>':''}`:'');
+  if(v.length){
+    const lo=Math.min(...garis),r=Math.max(...garis)-lo||1;
+    const pts=garis.map((y,i)=>`${i/(garis.length-1)*600},${150-(y-lo)/r*140}`).join(' ');
+    $('kurva').innerHTML=`<svg viewBox="0 0 600 160" preserveAspectRatio="none" role="img" aria-label="Kurva ekuitas"><polyline points="${pts}" fill="none" stroke="var(--ac)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+  }else $('kurva').innerHTML='<span class="mut">Impor laporan untuk melihat kurva.</span>';
+  const p={};d.trades.forEach(t=>{const o=p[t.pair]||(p[t.pair]={n:0,w:0,s:0});o.n++;o.w+=t.hasil>0;o.s+=t.hasil*k});
+  $('pair').innerHTML='<tr><th>Pair</th><th>Trade</th><th>Win rate</th><th>Laba/rugi</th></tr>'+Object.entries(p).sort((a,b)=>b[1].s-a[1].s).map(([n,o])=>`<tr><td>${esc(n)}</td><td>${o.n}</td><td>${Math.round(o.w/o.n*100)}%</td><td class="${cls(o.s)}">${rp(o.s)}</td></tr>`).join('');
+  $('tabel').innerHTML='<tr><th>Tutup</th><th>Pair</th><th>Arah</th><th>Lot</th><th>Masuk</th><th>Keluar</th><th>SL</th><th>TP</th><th>Laba/rugi</th><th>Catatan</th><th></th></tr>'+[...d.trades].reverse().map(t=>`<tr><td>${esc(t.tutup)}</td><td>${esc(t.pair)}</td><td>${esc(t.arah)}</td><td>${esc(t.lot)}</td><td>${esc(t.masuk)}</td><td>${esc(t.keluar)}</td><td>${esc(t.sl)}</td><td>${esc(t.tp)}</td><td class="${cls(t.hasil)}">${rp(t.hasil*k)}</td><td><input data-cat="${esc(t.id)}" value="${esc(t.cat)}" aria-label="Catatan"></td><td><button data-del="${esc(t.id)}">Hapus</button></td></tr>`).join('');
+}
+SET.forEach(i=>{$(i).value=d[i]||'';$(i).onchange=()=>{d[i]=num($(i).value);if(i=='kurs'&&!d[i])d[i]=$(i).value=1;simpan();gambar()}});
+$('tabel').onchange=e=>{const t=d.trades.find(t=>t.id===e.target.dataset.cat);if(t){t.cat=e.target.value;simpan()}};
+$('tabel').onclick=e=>{const b=e.target.closest('[data-del]');if(!b)return;if(!b.dataset.yakin){b.dataset.yakin=1;b.textContent='Yakin hapus?';return}d.trades=d.trades.filter(t=>t.id!==b.dataset.del);simpan();gambar()};
+$('tambah').onclick=()=>{
+  const g=i=>$('m_'+i).value.trim();
+  if(!g('tgl')||!g('pair')||!g('hasil')){alertInfo('Isi tanggal, pair, dan hasil dulu.');return}
+  d.trades.push({id:'m'+Date.now(),tutup:g('tgl'),pair:g('pair').toUpperCase(),arah:g('arah'),lot:g('lot'),masuk:g('masuk'),keluar:g('keluar'),sl:g('sl'),tp:g('tp'),hasil:num(g('hasil')),cat:g('cat')});
+  alertInfo('Trade ditambahkan.');simpan();gambar();
+};
+function alertInfo(s){let n=$('pesan');if(!n){n=document.createElement('span');n.id='pesan';n.setAttribute('role','status');$('tambah').after(' ',n)}n.textContent=s}
+$('buat').onclick=()=>{$('cad').value=JSON.stringify(d);$('cad').select()};
+$('pulih').onclick=()=>{try{const x=JSON.parse($('cad').value);if(!Array.isArray(x.trades))throw 0;d=Object.assign(d,x);SET.forEach(i=>$(i).value=d[i]||'');simpan();gambar();$('cad').value='Data dipulihkan.'}catch(e){$('cad').value='Teks cadangan tidak valid. Tempel ulang seluruh teksnya.'}};
+$('unduh').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d)],{type:'application/json'}));a.download='cadangan-jurnal.json';a.click()};
+gambar();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
