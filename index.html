@@ -39,6 +39,35 @@ progress{width:100%}svg{width:100%;height:160px;display:block}
 <div id="live" style="height:380px" class="box"></div>
 <p class="mut">Sumber TradingView (OANDA), perlu internet. Harga bisa sedikit berbeda dari brokermu.</p>
 
+<h2>Arah pasar</h2>
+<div id="arah" class="box" style="height:420px"></div>
+<p class="mut">Ringkasan indikator TradingView. Ganti timeframe di bagian atasnya.</p>
+
+<h2>Strategi saya</h2>
+<div class="g">
+<label>1. Tren H4<select id="s_arah"><option value="">Belum jelas</option><option value="buy">Naik, cari buy</option><option value="sell">Turun, cari sell</option></select></label>
+<label>2. Zona H1/M30<select id="s_zona"><option value="">Pilih zona</option><option>SnR</option><option>SnD</option><option>DBD/RBR</option><option>Likuiditas</option><option>Fibonacci</option></select></label>
+<label>Harga entry (M15/M5)<input id="s_entry" type="number" step="any"></label>
+<label>SL (pips)<input id="s_sl" type="number" value="40"></label>
+<label>Risiko (% modal)<input id="s_risk" type="number" step="any" value="1"></label>
+<label>Saldo sekarang (Rp)<input id="s_saldo" type="number"></label>
+<label>Kurs USD ke Rp<input id="s_kurs" type="number"></label>
+</div>
+<p><label><input type="checkbox" id="s_masuk" style="width:auto"> Harga sudah masuk zona</label>
+<label><input type="checkbox" id="s_candle" style="width:auto"> Candle konfirmasi M15/M5 sudah close</label></p>
+<div class="box" id="s_hasil"></div>
+<p><button class="p" id="s_pakai" disabled>Catat ke jurnal</button></p>
+
+<h2>Zona entry (pivot point harian)</h2>
+<p class="mut">Buka grafik D1, lalu isi High, Low, Close candle kemarin dan harga sekarang. Tulis tanpa pemisah ribuan, desimal pakai titik.</p>
+<div class="g">
+<label>High kemarin<input id="z_h" type="number" step="any"></label>
+<label>Low kemarin<input id="z_l" type="number" step="any"></label>
+<label>Close kemarin<input id="z_c" type="number" step="any"></label>
+<label>Harga sekarang<input id="z_n" type="number" step="any"></label>
+</div>
+<div class="box" id="zona" style="margin-top:8px"></div>
+
 <h2>Ambil data trade</h2>
 <div class="box">
 <p style="margin-top:0">Pilih file laporan riwayat MT4/MT5 (HTML, Excel, atau CSV).</p>
@@ -195,6 +224,41 @@ $('galeri').onclick=async e=>{const b=e.target.closest('[data-h]');if(!b)return;
 $('unduh').onclick=async()=>{let analisa=[];try{analisa=await semua()}catch(e){}const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({...d,analisa})],{type:'application/json'}));a.download='cadangan-jurnal.json';a.click()};
 $('f_pulih').onchange=async e=>{try{const {analisa=[],...x}=JSON.parse(await e.target.files[0].text());if(!Array.isArray(x.trades))throw 0;d=Object.assign(d,x);SET.forEach(i=>$(i).value=d[i]||'');simpan();gambar();for(const a of analisa)await aksi('readwrite',o=>o.put(a));galeri();$('cad').value='Data dipulihkan.'}catch(err){$('cad').value='File cadangan tidak bisa dipulihkan.'}e.target.value=''};
 galeri();
+function zona(){
+  const [H,L,C,N]=['h','l','c','n'].map(i=>parseFloat($('z_'+i).value));
+  if(![H,L,C,N].every(x=>x>0)){$('zona').innerHTML='<span class="mut">Isi keempat angka untuk melihat zona.</span>';return}
+  if(H<=L||C>H||C<L){$('zona').textContent='Periksa angka: High harus di atas Low, dan Close berada di antaranya.';return}
+  const P=(H+L+C)/3,R1=2*P-L,S1=2*P-H,R2=P+H-L,S2=P-(H-L),f=x=>x.toFixed(2),buy=N>P;
+  const a=buy?(P+S1)/2:(P+R1)/2,z1=Math.min(P,a),z2=Math.max(P,a),e=(z1+z2)/2,sl=buy?S1-(S1-S2)*.25:R1+(R2-R1)*.25,tp=buy?R1:S1,rr=Math.abs(tp-e)/Math.abs(e-sl);
+  $('zona').innerHTML=`<b class="${buy?'up':'dn'}">Bias ${buy?'Buy: harga di atas':'Sell: harga di bawah'} pivot ${f(P)}</b><p>Zona tunggu: ${f(z1)} sampai ${f(z2)}<br>Stop loss: ${f(sl)}<br>Take profit: ${f(tp)}<br>Risk:reward dari tengah zona: 1:${rr.toFixed(2)}</p><p class="mut">R2 ${f(R2)}, R1 ${f(R1)}, S1 ${f(S1)}, S2 ${f(S2)}</p><p class="mut">Tunggu candle konfirmasi di zona. Lewati kalau berlawanan dengan arah pasar di atas, R:R di bawah 1, atau menjelang berita besar. Ini hitungan rumus, bukan sinyal pasti.</p>`;
+}
+let setup;
+function strategi(){
+  const v=i=>$('s_'+i).value,n=i=>parseFloat(v(i)),arah=v('arah'),e=n('entry'),sl=n('sl'),kurs=n('kurs'),saldo=n('saldo'),r=n('risk');
+  const kurang=[!arah&&'tren H4',!v('zona')&&'zona H1/M30',!$('s_masuk').checked&&'harga masuk zona',!$('s_candle').checked&&'candle konfirmasi',!(e>0)&&'harga entry',!(sl>0)&&'SL'].filter(Boolean);
+  let teks=kurang.length?`<b class="dn">Belum boleh entry.</b> Kurang: ${kurang.join(', ')}.`:'<b class="up">Syarat terpenuhi.</b>';
+  setup=null;
+  if(arah&&e>0&&sl>0){
+    const s=arah=='buy'?1:-1,hsl=(e-s*sl*.1).toFixed(2),tp=(e+s*sl*.2).toFixed(2);
+    teks+=`<p>SL: ${hsl}<br>TP (1:2): ${tp}</p>`;
+    if(sl<30||sl>60)teks+='<p class="dn">SL di luar rentang 30 sampai 60 pips.</p>';
+    let lot='';
+    if(saldo>0&&kurs>0&&r>0){
+      const per=sl*10*kurs*.01,l=Math.floor(saldo*r/100/per+1e-9)/100;
+      if(l>=.01){lot=l.toFixed(2);teks+=`<p>Lot: ${lot}. Risiko ${rp(l*100*per)}, target ${rp(l*200*per)}.</p>`}
+      else teks+=`<p class="dn"><b>Lewati trade ini.</b> Lot 0,01 sudah berisiko ${rp(per)}, di atas batas ${rp(saldo*r/100)}.</p>`;
+    }else teks+='<p class="mut">Isi saldo, risiko, dan kurs untuk menghitung lot.</p>';
+    if(!kurang.length&&lot)setup={arah,masuk:e,sl:hsl,tp,lot,cat:'H4 '+(s>0?'naik':'turun')+', zona '+v('zona')};
+  }
+  $('s_hasil').innerHTML=teks;$('s_pakai').disabled=!setup;
+}
+['arah','zona','entry','sl','risk','saldo','kurs','masuk','candle'].forEach(i=>$('s_'+i).oninput=strategi);strategi();
+$('s_pakai').onclick=()=>{for(const k in setup)$('m_'+k).value=setup[k];$('m_pair').value='XAUUSD';alertInfo('Setup disalin. Isi tanggal dan hasil setelah trade ditutup.');$('m_tgl').scrollIntoView()};
+['h','l','c','n'].forEach(i=>$('z_'+i).oninput=zona);zona();
+const ta=document.createElement('script');ta.src='https://s3.tradingview.com/external-embedding/embed-widget-technical-analysis.js';ta.async=true;
+ta.textContent=JSON.stringify({symbol:'OANDA:XAUUSD',interval:'1h',width:'100%',height:'100%',showIntervalTabs:true,colorTheme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light',locale:'id'});
+$('arah').innerHTML='<div class="tradingview-widget-container" style="height:100%"><div class="tradingview-widget-container__widget" style="height:100%"></div></div>';
+$('arah').firstChild.append(ta);
 const tv=document.createElement('script');tv.src='https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';tv.async=true;
 tv.textContent=JSON.stringify({autosize:true,symbol:'OANDA:XAUUSD',interval:'15',timezone:'Asia/Jakarta',theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light',locale:'id'});
 tv.onerror=()=>$('live').textContent='Grafik tidak termuat. Periksa koneksi internet.';
