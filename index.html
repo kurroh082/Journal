@@ -44,6 +44,7 @@ progress{width:100%}svg{width:100%;height:160px;display:block}
 <p class="mut">Ringkasan indikator TradingView. Ganti timeframe di bagian atasnya.</p>
 
 <h2>Strategi saya</h2>
+<div class="box"><b>Aturan:</b> maksimal 2 entry per hari. Tidak ada setup jelas, tidak usah entry.<div id="s_jatah"></div><button id="s_batal">Batalkan 1 hitungan entry</button></div>
 <div class="g">
 <label>1. Tren H4<select id="s_arah"><option value="">Belum jelas</option><option value="buy">Naik, cari buy</option><option value="sell">Turun, cari sell</option></select></label>
 <label>2. Zona H1/M30<select id="s_zona"><option value="">Pilih zona</option><option>SnR</option><option>SnD</option><option>DBD/RBR</option><option>Likuiditas</option><option>Fibonacci</option></select></label>
@@ -56,7 +57,7 @@ progress{width:100%}svg{width:100%;height:160px;display:block}
 <p><label><input type="checkbox" id="s_masuk" style="width:auto"> Harga sudah masuk zona</label>
 <label><input type="checkbox" id="s_candle" style="width:auto"> Candle konfirmasi M15/M5 sudah close</label></p>
 <div class="box" id="s_hasil"></div>
-<p><button class="p" id="s_pakai" disabled>Catat ke jurnal</button></p>
+<p><button class="p" id="s_pakai" disabled>Saya entry, catat</button></p>
 
 <h2>Zona entry (pivot point harian)</h2>
 <p class="mut">Buka grafik D1, lalu isi High, Low, Close candle kemarin dan harga sekarang. Tulis tanpa pemisah ribuan, desimal pakai titik.</p>
@@ -70,7 +71,7 @@ progress{width:100%}svg{width:100%;height:160px;display:block}
 
 <h2>Ambil data trade</h2>
 <div class="box">
-<p style="margin-top:0">Pilih file laporan riwayat MT4/MT5 (HTML, Excel, atau CSV).</p>
+<p style="margin-top:0">Pilih file laporan riwayat MT4/MT5 (HTML, Excel, atau CSV). Laporan ringkasan "Reports" juga bisa, untuk kesimpulan akun.</p>
 <input type="file" id="file" accept=".htm,.html,.xlsx,.xls,.csv">
 <div id="info" class="mut" role="status"></div>
 </div>
@@ -85,6 +86,7 @@ progress{width:100%}svg{width:100%;height:160px;display:block}
 <p class="mut">Akun USD: isi kurs rupiah per dolar. Akun IDR: isi 1. Akun cent: isi kurs dibagi 100.</p>
 <div id="batasan"></div>
 
+<h2>Kesimpulan akun</h2><div class="box" id="simpul"></div>
 <h2>Statistik</h2><div class="g" id="stat"></div>
 <h2>Kurva ekuitas</h2><div class="box" id="kurva"></div>
 <h2>PnL harian</h2><div class="box" id="pnl"></div>
@@ -148,6 +150,9 @@ $('file').onchange=async e=>{
   try{
     const buf=await f.arrayBuffer(),b=new Uint8Array(buf);
     const teks=()=>new TextDecoder(b[0]==255&&b[1]==254?'utf-16le':'utf-8').decode(buf);
+    if(/\.html?$/i.test(f.name)&&teks().includes('window.__report')){
+      d.laporan=ringkas(teks());simpan();gambar();$('info').textContent='Ringkasan akun dimuat. Lihat Kesimpulan akun.';e.target.value='';return;
+    }
     let rows;
     if(/\.html?$/i.test(f.name)){
       const doc=new DOMParser().parseFromString(teks(),'text/html');
@@ -165,7 +170,38 @@ $('file').onchange=async e=>{
   e.target.value='';
 };
 
+function ringkas(t){
+  const a=t.indexOf('{',t.indexOf('window.__report'));let n=0,str=false,i=a;
+  for(;i<t.length;i++){const c=t[i];if(str){if(c=='\\')i++;else if(c=='"')str=false}else if(c=='"')str=true;else if(c=='{')n++;else if(c=='}'&&!--n)break}
+  const r=JSON.parse(t.slice(a,i+1)),L=r.longShortIndicators;
+  return{mata:r.account.currency,profit:r.profitTotal.profit,loss:r.profitTotal.loss,komisi:r.profitTotal.loss_commission,trade:L.trades[0]+L.trades[1],menang:L.win_trades[0]+L.win_trades[1],buy:L.netto_pl[0],sell:L.netto_pl[1],pair:r.symbolIndicators.netto_profit,depo:r.summary.deposit[0],tarik:r.summary.withdrawal[0]};
+}
+function kesimpulan(){
+  let out='';
+  const poin=(s)=>'<ul>'+s.map(x=>`<li>${x}</li>`).join('')+'</ul>';
+  const L=d.laporan;
+  if(L){
+    const k=L.mata=='IDR'?1:d.kurs,net=L.profit+L.loss,buruk=[...L.pair].sort((a,b)=>a[1]-b[1])[0];
+    out+='<b>Dari laporan MT5</b>'+poin([`${net<0?'Rugi':'Untung'} bersih <b class="${cls(net)}">${rp(net*k)}</b> dari ${L.trade} trade, win rate ${Math.round(L.menang/L.trade*100)}%.`,`Profit factor ${(L.profit/-L.loss).toFixed(2)} (di bawah 1 berarti rugi). Komisi ${rp(Math.abs(L.komisi*k))}.`,`Buy ${rp(L.buy*k)}, sell ${rp(L.sell*k)}.`,`Pair terburuk: ${esc(buruk[0])} (${rp(buruk[1]*k)}).`,`Deposit ${rp(L.depo*k)}, penarikan ${rp(L.tarik*k)}.`]);
+  }
+  const v=d.trades.map(t=>t.hasil*d.kurs);
+  if(v.length){
+    const w=v.filter(x=>x>0),l=v.filter(x=>x<0),net=v.reduce((a,b)=>a+b,0),aw=w.reduce((a,b)=>a+b,0)/(w.length||1),al=-l.reduce((a,b)=>a+b,0)/(l.length||1);
+    const hari={};d.trades.forEach(t=>{const g=t.tutup.slice(0,10);hari[g]=(hari[g]||0)+1});
+    const lebih=Object.values(hari).filter(n=>n>2).length;
+    const s=[`${net<0?'Rugi':'Untung'} bersih <b class="${cls(net)}">${rp(net)}</b> dari ${v.length} trade, win rate ${Math.round(w.length/v.length*100)}%.`];
+    if(al>aw&&w.length)s.push('Rata-rata rugi lebih besar dari rata-rata untung. Disiplinkan SL dan TP 1:2.');
+    if(lebih)s.push(`${lebih} hari menutup lebih dari 2 trade.`);
+    if(v.length<30)s.push('Data masih di bawah 30 trade, belum cukup untuk menilai strategi.');
+    out+='<b>Dari jurnal</b>'+poin(s);
+  }
+  $('simpul').innerHTML=out||'<span class="mut">Impor laporan atau tambah trade untuk melihat kesimpulan.</span>';
+}
+const hariIni=()=>new Date().toLocaleDateString('sv-SE');
+const jumlahEntry=()=>Math.max((d.harian||{})[hariIni()]||0,d.trades.filter(t=>t.tutup.slice(0,10)===hariIni()).length);
+function jatah(){const n=jumlahEntry();$('s_jatah').innerHTML=n>=2?`<p class="dn"><b>Jatah hari ini habis (${n}/2). Berhenti, lanjut besok.</b></p>`:`<p>Entry hari ini: ${n}/2</p>`}
 function gambar(){
+  kesimpulan();jatah();
   d.trades.sort((a,b)=>a.tutup.localeCompare(b.tutup));
   const k=d.kurs,v=d.trades.map(t=>t.hasil*k),net=v.reduce((a,b)=>a+b,0);
   const menang=v.filter(x=>x>0),kalah=v.filter(x=>x<0);
@@ -250,10 +286,13 @@ function strategi(){
     }else teks+='<p class="mut">Isi saldo, risiko, dan kurs untuk menghitung lot.</p>';
     if(!kurang.length&&lot)setup={arah,masuk:e,sl:hsl,tp,lot,cat:'H4 '+(s>0?'naik':'turun')+', zona '+v('zona')};
   }
+  if(jumlahEntry()>=2){setup=null;teks='<b class="dn">Sudah 2 entry hari ini. Tidak boleh entry lagi.</b>'}
   $('s_hasil').innerHTML=teks;$('s_pakai').disabled=!setup;
 }
 ['arah','zona','entry','sl','risk','saldo','kurs','masuk','candle'].forEach(i=>$('s_'+i).oninput=strategi);strategi();
-$('s_pakai').onclick=()=>{for(const k in setup)$('m_'+k).value=setup[k];$('m_pair').value='XAUUSD';alertInfo('Setup disalin. Isi tanggal dan hasil setelah trade ditutup.');$('m_tgl').scrollIntoView()};
+$('s_batal').onclick=()=>{d.harian={[hariIni()]:Math.max(0,((d.harian||{})[hariIni()]||0)-1)};simpan();jatah();strategi()};
+document.addEventListener('visibilitychange',()=>{jatah();strategi()});
+$('s_pakai').onclick=()=>{if(!setup||jumlahEntry()>=2){strategi();return}for(const k in setup)$('m_'+k).value=setup[k];$('m_pair').value='XAUUSD';alertInfo('Setup disalin. Isi tanggal dan hasil setelah trade ditutup.');$('m_tgl').scrollIntoView();d.harian={[hariIni()]:jumlahEntry()+1};simpan();jatah();$('s_masuk').checked=$('s_candle').checked=false;strategi()};
 ['h','l','c','n'].forEach(i=>$('z_'+i).oninput=zona);zona();
 const ta=document.createElement('script');ta.src='https://s3.tradingview.com/external-embedding/embed-widget-technical-analysis.js';ta.async=true;
 ta.textContent=JSON.stringify({symbol:'OANDA:XAUUSD',interval:'1h',width:'100%',height:'100%',showIntervalTabs:true,colorTheme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light',locale:'id'});
