@@ -35,6 +35,10 @@ progress{width:100%}svg{width:100%;height:160px;display:block}
 <h1>Jurnal Trading</h1>
 <div id="saldo"></div><div id="ringkas" class="mut"></div>
 
+<h2>XAUUSD langsung</h2>
+<div id="live" style="height:380px" class="box"></div>
+<p class="mut">Sumber TradingView (OANDA), perlu internet. Harga bisa sedikit berbeda dari brokermu.</p>
+
 <h2>Ambil data trade</h2>
 <div class="box">
 <p style="margin-top:0">Pilih file laporan riwayat MT4/MT5 (HTML, Excel, atau CSV).</p>
@@ -54,6 +58,7 @@ progress{width:100%}svg{width:100%;height:160px;display:block}
 
 <h2>Statistik</h2><div class="g" id="stat"></div>
 <h2>Kurva ekuitas</h2><div class="box" id="kurva"></div>
+<h2>PnL harian</h2><div class="box" id="pnl"></div>
 <h2>Per pair</h2><div class="scroll"><table id="pair"></table></div>
 <h2>Daftar trade</h2><div class="scroll"><table id="tabel"></table></div>
 
@@ -72,7 +77,16 @@ progress{width:100%}svg{width:100%;height:160px;display:block}
 </div>
 <p><button class="p" id="tambah">Tambah trade</button></p>
 
+<h2>Analisa chart</h2>
+<div class="box">
+<label>Gambar chart<input type="file" id="a_img" accept="image/*"></label>
+<label>Catatan analisa<input id="a_cat" placeholder="XAUUSD H1, area support"></label>
+<p><button class="p" id="a_simpan">Simpan analisa</button> <span id="a_info" role="status"></span></p>
+</div>
+<div id="galeri"></div>
+
 <h2>Cadangan data</h2>
+<label>Pulihkan dari file cadangan<input type="file" id="f_pulih" accept=".json,application/json"></label>
 <textarea id="cad" rows="3" aria-label="Teks cadangan"></textarea>
 <p><button id="buat">Tampilkan cadangan</button> <button id="unduh">Unduh file cadangan</button> <button id="pulih">Pulihkan dari teks</button></p>
 </main>
@@ -138,6 +152,12 @@ function gambar(){
     const pts=garis.map((y,i)=>`${i/(garis.length-1)*600},${150-(y-lo)/r*140}`).join(' ');
     $('kurva').innerHTML=`<svg viewBox="0 0 600 160" preserveAspectRatio="none" role="img" aria-label="Kurva ekuitas"><polyline points="${pts}" fill="none" stroke="var(--ac)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
   }else $('kurva').innerHTML='<span class="mut">Impor laporan untuk melihat kurva.</span>';
+  const hari={};d.trades.forEach(t=>{const g=t.tutup.slice(0,10);hari[g]=(hari[g]||0)+t.hasil*k});
+  const hr=Object.entries(hari).slice(-30);
+  if(hr.length){
+    const m=Math.max(...hr.map(x=>Math.abs(x[1])))||1,w=600/Math.max(hr.length,10);
+    $('pnl').innerHTML=`<svg viewBox="0 0 600 160" preserveAspectRatio="none" role="img" aria-label="PnL harian"><line x1="0" x2="600" y1="80" y2="80" stroke="var(--line)"/>${hr.map(([g,x],i)=>{const t=Math.abs(x)/m*75;return `<rect x="${i*w+w*.15}" y="${x<0?80:80-t}" width="${w*.7}" height="${t}" fill="var(--${x<0?'dn':'up'})"><title>${esc(g)}: ${rp(x)}</title></rect>`}).join('')}</svg><div class="mut">${esc(hr[0][0])} sampai ${esc(hr.at(-1)[0])}. Batang terbesar ${rp(m)}.</div>`;
+  }else $('pnl').innerHTML='<span class="mut">Belum ada trade.</span>';
   const p={};d.trades.forEach(t=>{const o=p[t.pair]||(p[t.pair]={n:0,w:0,s:0});o.n++;o.w+=t.hasil>0;o.s+=t.hasil*k});
   $('pair').innerHTML='<tr><th>Pair</th><th>Trade</th><th>Win rate</th><th>Laba/rugi</th></tr>'+Object.entries(p).sort((a,b)=>b[1].s-a[1].s).map(([n,o])=>`<tr><td>${esc(n)}</td><td>${o.n}</td><td>${Math.round(o.w/o.n*100)}%</td><td class="${cls(o.s)}">${rp(o.s)}</td></tr>`).join('');
   $('tabel').innerHTML='<tr><th>Tutup</th><th>Pair</th><th>Arah</th><th>Lot</th><th>Masuk</th><th>Keluar</th><th>SL</th><th>TP</th><th>Laba/rugi</th><th>Catatan</th><th></th></tr>'+[...d.trades].reverse().map(t=>`<tr><td>${esc(t.tutup)}</td><td>${esc(t.pair)}</td><td>${esc(t.arah)}</td><td>${esc(t.lot)}</td><td>${esc(t.masuk)}</td><td>${esc(t.keluar)}</td><td>${esc(t.sl)}</td><td>${esc(t.tp)}</td><td class="${cls(t.hasil)}">${rp(t.hasil*k)}</td><td><input data-cat="${esc(t.id)}" value="${esc(t.cat)}" aria-label="Catatan"></td><td><button data-del="${esc(t.id)}">Hapus</button></td></tr>`).join('');
@@ -154,7 +174,32 @@ $('tambah').onclick=()=>{
 function alertInfo(s){let n=$('pesan');if(!n){n=document.createElement('span');n.id='pesan';n.setAttribute('role','status');$('tambah').after(' ',n)}n.textContent=s}
 $('buat').onclick=()=>{$('cad').value=JSON.stringify(d);$('cad').select()};
 $('pulih').onclick=()=>{try{const x=JSON.parse($('cad').value);if(!Array.isArray(x.trades))throw 0;d=Object.assign(d,x);SET.forEach(i=>$(i).value=d[i]||'');simpan();gambar();$('cad').value='Data dipulihkan.'}catch(e){$('cad').value='Teks cadangan tidak valid. Tempel ulang seluruh teksnya.'}};
-$('unduh').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d)],{type:'application/json'}));a.download='cadangan-jurnal.json';a.click()};
+const db=new Promise((ok,no)=>{const r=indexedDB.open('jurnal-gambar',1);r.onupgradeneeded=()=>r.result.createObjectStore('a',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const aksi=async(mode,fn)=>{const x=await db;return new Promise((ok,no)=>{const t=x.transaction('a',mode),q=fn(t.objectStore('a'));t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>no(t.error)})};
+const semua=()=>aksi('readonly',s=>s.getAll());
+async function galeri(){
+  try{const l=await semua();
+  $('galeri').innerHTML=l.reverse().map(a=>`<div class="box" style="margin-top:8px"><div class="mut">${esc(a.tgl)}</div><p>${esc(a.cat)}</p><img src="${esc(a.img)}" alt="Chart analisa" style="max-width:100%"><p><button data-h="${esc(a.id)}">Hapus</button></p></div>`).join('')}
+  catch(e){$('a_info').textContent='Penyimpanan gambar tidak tersedia di browser ini.'}
+}
+$('a_simpan').onclick=async()=>{
+  const f=$('a_img').files[0];if(!f){$('a_info').textContent='Pilih gambar dulu.';return}
+  try{
+    const b=await createImageBitmap(f),s=Math.min(1,1600/Math.max(b.width,b.height)),c=document.createElement('canvas');
+    c.width=b.width*s;c.height=b.height*s;c.getContext('2d').drawImage(b,0,0,c.width,c.height);
+    await aksi('readwrite',o=>o.put({id:String(Date.now()),tgl:new Date().toLocaleString('id-ID'),cat:$('a_cat').value,img:c.toDataURL('image/jpeg',.85)}));
+    $('a_img').value=$('a_cat').value='';$('a_info').textContent='Analisa disimpan.';galeri();
+  }catch(e){$('a_info').textContent='Gambar gagal disimpan.'}
+};
+$('galeri').onclick=async e=>{const b=e.target.closest('[data-h]');if(!b)return;if(!b.dataset.yakin){b.dataset.yakin=1;b.textContent='Yakin hapus?';return}await aksi('readwrite',o=>o.delete(b.dataset.h));galeri()};
+$('unduh').onclick=async()=>{let analisa=[];try{analisa=await semua()}catch(e){}const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({...d,analisa})],{type:'application/json'}));a.download='cadangan-jurnal.json';a.click()};
+$('f_pulih').onchange=async e=>{try{const {analisa=[],...x}=JSON.parse(await e.target.files[0].text());if(!Array.isArray(x.trades))throw 0;d=Object.assign(d,x);SET.forEach(i=>$(i).value=d[i]||'');simpan();gambar();for(const a of analisa)await aksi('readwrite',o=>o.put(a));galeri();$('cad').value='Data dipulihkan.'}catch(err){$('cad').value='File cadangan tidak bisa dipulihkan.'}e.target.value=''};
+galeri();
+const tv=document.createElement('script');tv.src='https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';tv.async=true;
+tv.textContent=JSON.stringify({autosize:true,symbol:'OANDA:XAUUSD',interval:'15',timezone:'Asia/Jakarta',theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light',locale:'id'});
+tv.onerror=()=>$('live').textContent='Grafik tidak termuat. Periksa koneksi internet.';
+$('live').innerHTML='<div class="tradingview-widget-container" style="height:100%"><div class="tradingview-widget-container__widget" style="height:100%"></div></div>';
+$('live').firstChild.append(tv);
 gambar();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script>
